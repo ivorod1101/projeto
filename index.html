@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EMBARCA</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #0099ff; --text: #202124; --bg: #eef2f5;
+            --green: #00d29d; --orange: #ff9f1a; --blue: #18dcff; --red: #e74c3c;
+        }
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Inter', sans-serif; background: var(--bg); overflow: hidden; }
+        
+        .leaflet-routing-container { display: none !important; }
+
+        /* --- OVERLAYS (Login e Logout) --- */
+        .overlay-base {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+            z-index: 9999; display: flex; align-items: center; justify-content: center;
+        }
+
+        .card-base { 
+            background: white; width: 85%; padding: 30px; 
+            border-radius: 24px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            position: relative; overflow: hidden;
+        }
+
+        /* --- LOGOUT MODAL --- */
+        #logout-overlay { z-index: 11000; display: none; }
+        
+        .logout-card {
+            max-width: 320px;
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .logout-btn-row { display: flex; gap: 15px; margin-top: 25px; }
+        
+        .btn-modal {
+            flex: 1; padding: 14px; border: none; border-radius: 12px;
+            font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+            transition: transform 0.1s, filter 0.2s; color: white;
+        }
+        .btn-modal:active { transform: scale(0.96); }
+        .btn-modal.no { background: var(--red); box-shadow: 0 4px 15px rgba(231, 76, 60, 0.3); }
+        .btn-modal.yes { background: var(--green); box-shadow: 0 4px 15px rgba(0, 210, 157, 0.3); }
+
+        /* --- LOGIN STYLES --- */
+        .auth-card { max-width: 400px; transition: height 0.3s ease; }
+        .auth-step { display: none; animation: fadeIn 0.3s ease; }
+        .auth-step.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        h2 { margin: 0 0 10px 0; color: var(--text); }
+        p.subtext { color: #666; font-size: 0.9rem; margin-bottom: 25px; }
+
+        .btn-block {
+            width: 100%; padding: 14px; margin-bottom: 12px; border: none; border-radius: 12px;
+            font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px;
+            transition: transform 0.1s;
+        }
+        .btn-block:active { transform: scale(0.98); }
+
+        .btn-primary { background: var(--primary); color: white; box-shadow: 0 4px 15px rgba(0,153,255,0.3); }
+        .btn-outline { background: white; border: 2px solid #eee; color: var(--text); }
+        .btn-google { background: white; border: 1px solid #ddd; color: #444; position: relative; }
+        
+        .input-group { margin-bottom: 15px; text-align: left; }
+        .input-field {
+            width: 100%; padding: 12px; border: 2px solid #eee; border-radius: 10px;
+            font-size: 1rem; font-family: inherit; box-sizing: border-box; outline: none;
+        }
+        .input-field:focus { border-color: var(--primary); }
+
+        .back-btn { position: absolute; top: 20px; left: 20px; background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #999; }
+
+        .bus-option {
+            display: flex; align-items: center; gap: 10px; padding: 10px;
+            border: 2px solid #eee; border-radius: 12px; margin-bottom: 10px; cursor: pointer;
+        }
+        .bus-option:hover, .bus-option.selected { border-color: var(--primary); background: #f0f9ff; }
+        .bus-color-dot { width: 12px; height: 12px; border-radius: 50%; }
+
+        /* --- MAP UI --- */
+        .top-container {
+            position: absolute; top: 15px; left: 15px; right: 15px; z-index: 1000;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+
+        .top-row { display: flex; gap: 10px; width: 100%; }
+
+        .search-bar {
+            background: white; border-radius: 12px; padding: 5px 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: flex; align-items: center;
+            flex: 1;
+        }
+        .search-input { border: none; outline: none; width: 100%; padding: 10px 0; font-size: 1rem; font-family: inherit; }
+        .search-btn { background: var(--text); color: white; border: none; width: 35px; height: 35px; border-radius: 8px; cursor: pointer; }
+
+        .logout-btn-ui {
+            width: 46px; height: 46px; 
+            background: white; color: var(--red); border: 2px solid #eee;
+            border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            font-size: 1.2rem; flex-shrink: 0; transition: all 0.2s;
+        }
+        .logout-btn-ui:hover { background: var(--red); color: white; border-color: var(--red); box-shadow: 0 4px 15px rgba(231, 76, 60, 0.3); }
+
+        .filter-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+        .pill-btn {
+            background: white; border: none; padding: 8px 16px; border-radius: 50px;
+            font-weight: 700; color: #666; box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+            white-space: nowrap; display: flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        .pill-btn.active { background: var(--text); color: white; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+        #map { height: 100%; width: 100%; z-index: 1; }
+        
+        .bus-marker-frame { transition: transform 0.3s ease-out; }
+        .bus-bubble {
+            width: 36px; height: 36px; border-radius: 50% 50% 0 50%; transform: rotate(45deg);
+            border: 2px solid white; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .bus-bubble i { transform: rotate(-45deg); color: white; font-size: 14px; }
+        
+        .driver-marker .bus-bubble { border: 3px solid #000; z-index: 9999; animation: pulseDriver 2s infinite; }
+        @keyframes pulseDriver { 0% { box-shadow: 0 0 0 0 rgba(0,0,0,0.2); } 70% { box-shadow: 0 0 0 10px rgba(0,0,0,0); } }
+
+        /* Bottom Sheet */
+        .bottom-sheet {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            background: white; border-radius: 24px 24px 0 0;
+            box-shadow: 0 -10px 50px rgba(0,0,0,0.2); z-index: 1001;
+            transform: translateY(110%); transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+            display: flex; flex-direction: column; max-height: 60%;
+        }
+        .bottom-sheet.open { transform: translateY(0); }
+        .sheet-header { padding: 20px; border-bottom: 1px solid #eee; display: flex; gap: 15px; align-items: center; }
+        .bus-photo { width: 60px; height: 60px; border-radius: 12px; object-fit: cover; background: #ddd; }
+        .close-sheet { position: absolute; top: 15px; right: 15px; background: #f5f5f5; border: none; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; }
+        .sheet-content { padding: 20px; overflow-y: auto; }
+        .stop-item { display: flex; gap: 15px; margin-bottom: 20px; position: relative; }
+        .stop-item::after { content: ''; position: absolute; left: 6px; top: 20px; bottom: -25px; width: 2px; background: #eee; }
+        .stop-item:last-child::after { display: none; }
+        .stop-dot { width: 14px; height: 14px; border: 3px solid #ddd; background: white; border-radius: 50%; flex-shrink: 0; z-index: 2; }
+
+    </style>
+</head>
+<body>
+
+    <div id="logout-overlay" class="overlay-base">
+        <div class="card-base logout-card">
+            <i class="fas fa-sign-out-alt" style="font-size: 2.5rem; color: var(--red); margin-bottom: 15px;"></i>
+            <h2>Deseja realmente sair?</h2>
+            <p class="subtext" style="margin-bottom: 10px;">Você precisará fazer login novamente.</p>
+            
+            <div class="logout-btn-row">
+                <button class="btn-modal no" onclick="cancelarLogout()">
+                    <i class="fas fa-times"></i> Não
+                </button>
+                <button class="btn-modal yes" onclick="confirmarLogout()">
+                    <i class="fas fa-check"></i> Sim
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="auth-overlay" class="overlay-base">
+        <div class="card-base auth-card">
+            
+            <div id="step-role" class="auth-step active">
+
+                <img 
+                 src="img/logo-embarca.png" 
+               alt="Logo EMBARCA"
+                   style="
+                    width: 150px;
+                    height: auto;
+                      margin-bottom: 15px;
+                         "
+                          >
+
+
+                <h2>Bem-vindo ao EMBARCA</h2>
+                <p class="subtext">Como você deseja acessar?</p>
+                
+                <button class="btn-block btn-primary" onclick="goToStep('step-login-user')">
+                    <i class="fas fa-user"></i> Sou Passageiro
+                </button>
+                <button class="btn-block btn-outline" onclick="goToStep('step-login-driver')">
+                    <i class="fas fa-id-card"></i> Sou Motorista
+                </button>
+            </div>
+
+            <div id="step-login-user" class="auth-step">
+                <button class="back-btn" onclick="goToStep('step-role')"><i class="fas fa-arrow-left"></i></button>
+                <h2>Login Passageiro</h2>
+                <p class="subtext">Acesse para ver os ônibus em tempo real.</p>
+                
+                <button class="btn-block btn-google" onclick="simularLoginUser()">
+                    <img src="img/google.png" width="50" style="margin-right:10px;">
+                    Entrar com Google
+                </button>
+                
+                <div style="display:flex; align-items:center; gap:10px; color:#999; margin:15px 0;">
+                    <div style="height:1px; background:#eee; flex:1;"></div> OU <div style="height:1px; background:#eee; flex:1;"></div>
+                </div>
+
+                <div class="input-group">
+                    <input type="email" class="input-field" placeholder="Seu E-mail">
+                </div>
+                <button class="btn-block btn-primary" onclick="simularLoginUser()">Entrar</button>
+            </div>
+
+            <div id="step-login-driver" class="auth-step">
+                <button class="back-btn" onclick="goToStep('step-role')"><i class="fas fa-arrow-left"></i></button>
+                <h2>Área do Motorista</h2>
+                <p class="subtext">Digite suas credenciais.</p>
+
+                <div class="input-group">
+                    <input type="text" class="input-field" placeholder="Matrícula / CPF">
+                </div>
+                <div class="input-group">
+                    <input type="password" class="input-field" placeholder="Senha">
+                </div>
+                <button class="btn-block btn-primary" onclick="goToStep('step-select-bus')">Continuar</button>
+            </div>
+
+            <div id="step-select-bus" class="auth-step">
+                <button class="back-btn" onclick="goToStep('step-login-driver')"><i class="fas fa-arrow-left"></i></button>
+                <h2>Qual ônibus você vai assumir?</h2>
+                <p class="subtext">Selecione para iniciar o GPS.</p>
+
+                <div id="bus-list-container" style="max-height: 200px; overflow-y: auto; text-align: left;">
+                </div>
+
+                <button class="btn-block btn-primary" style="margin-top:15px; background: var(--green);" onclick="iniciarComoMotorista()">
+                    <i class="fas fa-power-off"></i> Iniciar Viagem
+                </button>
+            </div>
+
+            <div id="step-gps" class="auth-step">
+                <i class="fas fa-satellite-dish" style="font-size: 3rem; color: var(--primary); margin-bottom: 15px;"></i>
+                <h2 id="gps-title">Localizando...</h2>
+                <p class="subtext">Precisamos da sua localização para o mapa.</p>
+                <button class="btn-block btn-primary" onclick="pedirGPS()">
+                    <i class="fas fa-crosshairs"></i> Permitir GPS
+                </button>
+                <button class="btn-block btn-outline" onclick="usarManual()">
+                    Modo Teste (Sem GPS)
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <div class="top-container">
+        <div class="top-row">
+            <div class="search-bar">
+                <input type="text" id="destInput" class="search-input" placeholder="Para onde você vai?" list="placesList">
+                <datalist id="placesList">
+                    <option value="Praia do Caripi"><option value="Vila do Conde"><option value="Abaetetuba"><option value="Barcarena Centro">
+                </datalist>
+                <button class="search-btn" onclick="buscarRota()"><i class="fas fa-arrow-right"></i></button>
+
+                <button class="logout-btn-ui" onclick="abrirSobre()" title="Sobre o EMBARCA">
+                    <i class="fas fa-info-circle"></i>
+                </button>
+
+            </div>
+            
+            <button class="logout-btn-ui" onclick="logout()">
+                <i class="fas fa-sign-out-alt"></i>
+            </button>
+        </div>
+
+        <div class="filter-row">
+            <button class="pill-btn active" onclick="filtrar('all')" id="btn-all">Geral</button>
+            <button class="pill-btn" onclick="filtrar('green')" data-route="green"><div class="dot" style="background:var(--green)"></div> Verde</button>
+            <button class="pill-btn" onclick="filtrar('orange')" data-route="orange"><div class="dot" style="background:var(--orange)"></div> Laranja</button>
+            <button class="pill-btn" onclick="filtrar('blue')" data-route="blue"><div class="dot" style="background:var(--blue)"></div> Azul</button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="bottom-sheet" id="sheet">
+        <button class="close-sheet" onclick="fecharSheet()"><i class="fas fa-times"></i></button>
+        <div class="sheet-header">
+            <img id="sheetImg" class="bus-photo" src="" alt="Ônibus">
+            <div>
+                <h3 id="sheetTitle" style="margin:0; font-size:1.1rem;">Linha</h3>
+                <div id="sheetETA" style="font-size:0.9rem; color:#666; margin-top:5px;">-- min</div>
+            </div>
+        </div>
+        <div class="sheet-content" id="sheetStops"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+
+    <script>
+        // --- DADOS COM IMAGENS LOCALIZADAS ---
+        // OBS: Caminhos absolutos do Windows exigem barra invertida dupla "\\" dentro do JavaScript
+        const routesDB = {
+            green: {
+                id: 'green', name: "Linha Verde (Conde)", color: "#00d29d",
+                img: "C:\\Users\\Rubens_NTV\\Downloads\\EMBARCA 4.0 (2)\\EMBARCA 4.0\\img\\Bus-Verde.jpg",
+                waypoints: [[-1.5435, -48.7520], [-1.5058, -48.6200]], 
+                stops: ["Porto Vila do Conde", "Trevo Albras", "PA-481", "Barcarena Centro"]
+            },
+            orange: {
+                id: 'orange', name: "Linha Laranja (Praia)", color: "#ff9f1a",
+                img: "C:\\Users\\Rubens_NTV\\Downloads\\EMBARCA 4.0 (2)\\EMBARCA 4.0\\img\\Bus-Laranja.jpg",
+                waypoints: [[-1.5600, -48.7400], [-1.4915, -48.7058]],
+                stops: ["Vila dos Cabanos", "Av. Cônego Batista", "Estrada Caripi", "Praia"]
+            },
+            blue: {
+                id: 'blue', name: "Linha Azul (Abaetetuba)", color: "#18dcff",
+                img: "C:\\Users\\Rubens_NTV\\Downloads\\EMBARCA 4.0 (2)\\EMBARCA 4.0\\img\\Bus-Azul.jpg",
+                waypoints: [[-1.7230, -48.8810], [-1.5058, -48.6200]],
+                stops: ["Abaetetuba Rodoviária", "PA-151", "Trevo Alça", "Barcarena"]
+            }
+        };
+
+        const placesDB = {
+            "praia": { lat: -1.4915, lng: -48.7058, best: 'orange' },
+            "vila do conde": { lat: -1.5435, lng: -48.7520, best: 'green' },
+            "abaetetuba": { lat: -1.7230, lng: -48.8810, best: 'blue' },
+            "barcarena centro": { lat: -1.5058, lng: -48.6200, best: 'green' }
+        };
+
+        // --- ESTADO DA APLICAÇÃO ---
+        let map, userLatLng, userRouting;
+        let activeBuses = [];
+        let session = { role: null, driverRouteId: null }; 
+
+        // --- LÓGICA DE LOGIN ---
+        function goToStep(stepId) {
+            document.querySelectorAll('.auth-step').forEach(el => el.classList.remove('active'));
+            document.getElementById(stepId).classList.add('active');
+            
+            if(stepId === 'step-select-bus') {
+                const container = document.getElementById('bus-list-container');
+                container.innerHTML = '';
+                Object.values(routesDB).forEach(route => {
+                    container.innerHTML += `
+                        <div class="bus-option" onclick="selectRouteOption('${route.id}', this)">
+                            <div class="bus-color-dot" style="background:${route.color}"></div>
+                            <b>${route.name}</b>
+                        </div>
+                    `;
+                });
+            }
+        }
+
+        function selectRouteOption(routeId, element) {
+            document.querySelectorAll('.bus-option').forEach(el => el.classList.remove('selected'));
+            element.classList.add('selected');
+            session.driverRouteId = routeId;
+        }
+
+        function simularLoginUser() {
+            session.role = 'user';
+            goToStep('step-gps');
+        }
+
+        function iniciarComoMotorista() {
+            if(!session.driverRouteId) { alert("Selecione uma linha!"); return; }
+            session.role = 'driver';
+            document.getElementById('gps-title').innerText = "Iniciando Rastreamento...";
+            goToStep('step-gps');
+        }
+
+        // --- LÓGICA DE LOGOUT (MODAL) ---
+        function logout() {
+            document.getElementById('logout-overlay').style.display = 'flex';
+        }
+
+        function confirmarLogout() {
+            location.reload(); 
+        }
+
+        function cancelarLogout() {
+            document.getElementById('logout-overlay').style.display = 'none';
+        }
+
+        // --- GPS E MAPA ---
+        function pedirGPS() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        userLatLng = L.latLng(pos.coords.latitude, pos.coords.longitude);
+                        iniciarMapa();
+                    },
+                    () => { alert("Erro no GPS. Usando modo teste."); usarManual(); },
+                    { enableHighAccuracy: true }
+                );
+            } else usarManual();
+        }
+
+        function usarManual() {
+            userLatLng = L.latLng(-1.5058, -48.6200); 
+            iniciarMapa();
+        }
+
+        function iniciarMapa() {
+            document.getElementById('auth-overlay').style.display = 'none';
+            
+            map = L.map('map', { zoomControl: false }).setView(userLatLng, 14);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: 'OSM' }).addTo(map);
+
+            criarMarcadorPrincipal();
+            Object.values(routesDB).forEach(r => loadRoute(r));
+        }
+
+        function criarMarcadorPrincipal() {
+            let iconHtml, className = '';
+
+            if (session.role === 'driver') {
+                const route = routesDB[session.driverRouteId];
+                className = 'driver-marker';
+                iconHtml = `<div class="bus-bubble" style="background:${route.color}; border-color:${route.color}"><i class="fas fa-bus"></i></div>`;
+            } else {
+                iconHtml = `<div style="width:20px; height:20px; background:#202124; border:3px solid white; border-radius:50%; box-shadow:0 0 10px rgba(0,0,0,0.5);"></div>`;
+            }
+
+            const icon = L.divIcon({ className: className, html: iconHtml, iconSize: [36,36], iconAnchor: [18,18] });
+            L.marker(userLatLng, {icon: icon}).addTo(map).bindPopup(session.role === 'driver' ? "Você (Motorista)" : "Você").openPopup();
+        }
+
+        // --- ROTEAMENTO E BOTS ---
+        function loadRoute(routeData) {
+            if(session.role === 'driver' && session.driverRouteId === routeData.id) {
+                L.Routing.control({
+                    waypoints: routeData.waypoints.map(p => L.latLng(p)),
+                    router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' }),
+                    lineOptions: { styles: [{color: routeData.color, opacity: 0.5, weight: 6}] },
+                    createMarker: () => null, show: false, addWaypoints: false
+                }).addTo(map);
+                return;
+            }
+
+            L.Routing.control({
+                waypoints: routeData.waypoints.map(p => L.latLng(p)),
+                router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' }),
+                lineOptions: { styles: [{color: routeData.color, opacity: 0.5, weight: 6}] },
+                createMarker: () => null, show: false, addWaypoints: false
+            }).on('routesfound', function(e) {
+                spawnBotBus(routeData, e.routes[0].coordinates);
+            }).addTo(map);
+        }
+
+        function spawnBotBus(data, coords) {
+            const icon = L.divIcon({
+                className: 'bus-marker-frame',
+                html: `<div class="bus-bubble" style="background:${data.color}; border-color:${data.color}"><i class="fas fa-bus"></i></div>`,
+                iconSize: [36,36], iconAnchor: [18,18]
+            });
+            const marker = L.marker(coords[0], {icon: icon}).addTo(map);
+            const busObj = { id: data.id, data: data, marker: marker, path: coords, idx: 0 };
+            
+            marker.on('click', () => { filtrar(data.id); });
+            activeBuses.push(busObj);
+            
+            setInterval(() => {
+                if(busObj.idx < busObj.path.length - 1) busObj.idx++; else busObj.idx=0;
+                busObj.marker.setLatLng(busObj.path[busObj.idx]);
+                
+                if(document.getElementById('sheet').classList.contains('open') && 
+                   document.getElementById('sheetTitle').innerText === data.name) {
+                    calcularETA(busObj);
+                }
+            }, 50);
+        }
+
+        // --- INTERFACE DE BUSCA E FILTROS ---
+        function buscarRota() {
+            const val = document.getElementById('destInput').value.toLowerCase();
+            let dest = null;
+            Object.keys(placesDB).forEach(k => { if(val.includes(k)) dest = placesDB[k]; });
+
+            if(dest) {
+                if(userRouting) map.removeControl(userRouting);
+                userRouting = L.Routing.control({
+                    waypoints: [userLatLng, L.latLng(dest.lat, dest.lng)],
+                    router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' }),
+                    lineOptions: { styles: [{color: 'black', opacity: 0.6, weight: 4, dashArray: '10,10'}] },
+                    createMarker: (i, wp) => (i===1 ? L.marker(wp.latLng).bindPopup("Destino").openPopup() : null),
+                    show: false, addWaypoints: false
+                }).addTo(map);
+                filtrar(dest.best);
+            } else alert("Destino não encontrado na demo.");
+        }
+
+        function filtrar(routeId) {
+            document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+            if(routeId === 'all') document.getElementById('btn-all').classList.add('active');
+            else {
+                const btn = document.querySelector(`[data-route="${routeId}"]`);
+                if(btn) btn.classList.add('active');
+            }
+
+            let targetBus = null;
+            activeBuses.forEach(bus => {
+                const el = bus.marker.getElement();
+                if(routeId === 'all' || bus.id === routeId) {
+                    if(el) {
+                        el.classList.remove('dimmed');
+                        if(bus.id === routeId) {
+                            el.classList.add('highlighted');
+                            targetBus = bus;
+                        } else el.classList.remove('highlighted');
+                    }
+                } else {
+                    if(el) el.classList.add('dimmed');
+                }
+            });
+
+            if(targetBus) abrirSheet(targetBus);
+            else fecharSheet();
+        }
+
+        function abrirSheet(bus) {
+            document.getElementById('sheetTitle').innerText = bus.data.name;
+            document.getElementById('sheetImg').src = bus.data.img; // AQUI ELE PEGA O CAMINHO LOCAL
+            document.getElementById('sheetStops').innerHTML = bus.data.stops.map(s => 
+                `<div class="stop-item"><div class="stop-dot"></div><div style="font-size:0.9rem;">${s}</div></div>`
+            ).join('');
+            document.getElementById('sheet').classList.add('open');
+            calcularETA(bus);
+        }
+
+        function fecharSheet() { document.getElementById('sheet').classList.remove('open'); }
+
+        function calcularETA(bus) {
+            const dist = map.distance(userLatLng, bus.marker.getLatLng());
+            const mins = Math.ceil(dist / 500);
+            document.getElementById('sheetETA').innerText = `${mins} min para você`;
+        }
+
+        function abrirSobre() {
+    document.getElementById('sobre-overlay').style.display = 'flex';
+}
+
+function fecharSobre() {
+    document.getElementById('sobre-overlay').style.display = 'none';
+}
+    </script>
+
+<div id="sobre-overlay" class="overlay-base" style="display:none;">
+    <div class="card-base" style="max-width:420px; text-align:left;">
+        <button class="close-sheet" onclick="fecharSobre()">
+            <i class="fas fa-times"></i>
+        </button>
+
+        <h2 style="margin-top:0;">Sobre o EMBARCA</h2>
+
+        <p class="subtext">
+            O <strong>EMBARCA</strong> é um projeto tecnológico criado com o objetivo de
+            facilitar a mobilidade urbana em Barcarena – PA, permitindo que passageiros
+            acompanhem a localização e a rota dos ônibus em tempo quase real.
+        </p>
+
+        <p class="subtext">
+            A proposta busca reduzir o tempo de espera, aumentar a previsibilidade do transporte
+            coletivo e melhorar a experiência dos usuários por meio de um sistema visual,
+            intuitivo e colaborativo.
+        </p>
+
+        <p class="subtext">
+            <strong>Idealização e desenvolvimento:</strong><br>
+            Kaylon Lobato Corrêa
+        </p>
+
+        <p class="subtext">
+            <strong>Colaboração:</strong><br>
+            Estilização e interface desenvolvidas em colaboração com colegas do Projeto Integrador.
+        </p>
+
+        <p class="subtext" style="font-size:0.8rem; color:#999;">
+            Protótipo acadêmico – versão demonstrativa.
+        </p>
+    </div>
+</div>
+
+</body>
+</html>
